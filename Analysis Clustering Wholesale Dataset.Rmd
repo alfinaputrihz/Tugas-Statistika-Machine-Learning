@@ -1,0 +1,292 @@
+---
+title: "Analysis Clustering Wholesale Dataset"
+author: "Alfina Putri Hizryanty"
+date: "2026-06-05"
+output: html_document
+---
+<style>
+body {
+  text-align: justify;
+  font-size: 12pt;
+  line-height: 2;
+  font-family: "Times New Roman";
+  background-color: #eaf4fc;
+}
+</style>
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Persiapan Data
+
+```{r pressure, echo=FALSE}
+library(readr)
+
+# Input Data Melalui Link
+url_wholesale <-"https://archive.ics.uci.edu/ml/machine-learning-databases/00292/Wholesale%20customers%20data.csv"
+
+# Membaca Data
+data_wholesale <- read_csv(url_wholesale)
+View(data_wholesale)
+str(data_wholesale)
+```
+
+Menginputkan data yang sudah dipilih melalui website UCI Machine Learning Repository dengan menggunakan Link tersebut. Selanjutnya membaca data dengan format CSV dan melihat struktur datanya.
+
+## Cleaning Data
+
+```{r, error=FALSE, warning=FALSE, message=FALSE}
+library(tidyverse)
+
+# Mengecek Data yang Hilang
+colSums(is.na(data_wholesale))
+
+# Pemisahan variabel kategorik dengan numerik
+data_labels <- data_wholesale %>% select(Channel, Region)
+data_features <- data_wholesale %>% select(Fresh, Milk, Grocery, Frozen, Detergents_Paper, Delicassen)
+
+# Mengecek outlier
+library(ggplot2)
+library(GGally)
+
+# Mengecek Outlier dengan Boxplot
+boxplot(data_features, 
+        main = "Boxplot Semua Fitur Setelah Standardisasi", 
+        col = "lightblue", 
+        las = 2)
+
+# Standarisasi Data
+data_scaled <- data.frame(scale(data_features))
+print(head(data_scaled))
+```
+
+Melakukan Data Cleaning Seperti mengecek data yang hilang, mkemisahan variabel kategorik dengan numerik,mengecek outlier, dan melakukan standarisasi data.
+
+Outputnya terlihat bahwa tidak ada data yang hilang pada setiap kolom variabel.
+
+Visualisasi Boxplot menampilkan distribusi data dan semua variabel memiliki outlier, bahkan dengan kondisi yang sangat parah.
+
+## Exploratory Data Analysis (EDA)
+
+```{r, warning=FALSE,error=FALSE,message=FALSE}
+# Statistik Deskriptif
+summary(data_scaled)
+
+# Melihat Korelasi
+cor(data_scaled)
+
+# Mengecek Asumsi Multikolinearitas
+library(car)
+library(lmtest)
+
+model_wholesale <- lm(Grocery ~ Fresh + Milk + Frozen + Detergents_Paper + Delicassen, data = data_scaled)
+
+vif(model_wholesale)
+```
+
+Nilai Mean (Rata-rata) untuk semua variabel (Fresh sampai Delicassen) nilainya persis 0.0000. Artinya, Ini adalah bukti valid bahwa proses transformasi data menggunakan Z-Score telah berhasil dilakukan. Dengan nilai rata-rata 0, semua variabel kini berada pada skala rentang angka yang sama, sehingga variabel yang aslinya bernilai besar (seperti Fresh) tidak akan mendominasi variabel yang bernilai lebih kecil dalam perhitungan jarak model clustering.
+
+Pada semua produk, nilai Median (Nilai Tengah) bernilai negatif (misal Fresh: -0.2764, Milk: -0.2939). Nilai median ini berada jauh di bawah nilai Mean-nya (0). Hal ini menunjukkan bahwa distribusi data pengeluaran pelanggan Wholesale condong ke kanan (positively skewed). Artinya, mayoritas pelanggan memiliki nilai pengeluaran yang di bawah rata-rata umum, dan hanya sebagian kecil pelanggan yang memiliki pengeluaran sangat besar.
+
+Pada Variabel Delicassen, Jarak dari Kuartil 3 (0.1047) ke nilai Max (16.4597) sangat timpang. Nilai maksimumnya melompat hingga 16 kali lipat standar deviasi di atas rata-rata.
+
+Variabel Frozen nilai maksimumnya mencapai 11.9054 dan Milk (9.1732) juga Grocery (8.9264), ketiga variabel menunjukkan lompatan nilai maksimum yang sangat jauh dari batas Kuartil 3-nya.
+## Membuat Model dengan Metode K-Means dan K-Medoid
+
+Metode Clustering yang digunakan adalah K-Means dan K-Medoid, untuk K-medoid digunakan jarak Euclidean agar perbandingan dari kedua metode lebih memperlihatkan hasil yang akurat dengan jarak yang sama
+
+```{r, error=FALSE, warning=FALSE, message=FALSE}
+library(cluster)
+
+set.seed(123)
+
+# 1. K-Means
+(fit_kmeans <- kmeans(data_scaled, centers = 4, nstart = 25))
+table(fit_kmeans$cluster)
+```
+
+Model membagi 440 pelanggan Wholesale ke dalam 4 kelompok dengan ukuran yang sangat timpang:
+
+Klaster 1: 328 pelanggan (Kelompok Mayoritas)
+
+Klaster 2: 1 pelanggan (Kelompok Minoritas)
+
+Klaster 3: 43 pelanggan
+
+Klaster 4: 68 pelanggan
+
+Adanya klaster yang hanya berisi 1 anggota (Klaster 2) membuktikan sifat dasar K-Means yang sangat sensitif terhadap outliers. K-Means terpaksa membuat satu klaster khusus hanya untuk menampung satu pelanggan yang memiliki nilai belanja super ekstrem agar tidak mengacaukan pusat klaster lainnya.
+
+- The Low-Spenders (Pelanggan Skala Kecil)
+
+Nilai rata-rata di semua produk bernilai negatif (berkisar antara -0.15 sampai -0.29). Ini adalah kelompok pelanggan terbesar (328 dari 440 pelanggan). Mereka adalah pemilik toko kelontong kecil atau ritel lokal yang membeli seluruh varian produk dalam volume di bawah rata-rata umum.
+
+- The Ultimate Delicassen & Frozen Buyer
+
+Pengeluaran untuk Delicassen melesat luar biasa tinggi ke angka 16.4597 dan Frozen di angka 6.8927.Hanya terdiri dari 1 pelanggan. Ini adalah sebuah anomali dalam bisnis, kemungkinan besar merupakan distributor besar spesifik, katering raksasa, atau toko khusus kuliner mewah impor yang memesan makanan siap saji (delicassen) dan makanan beku dalam skala yang sangat masif.
+
+- The Grocery & Detergents Specialists
+
+Nilai Detergents_Paper (2.2545), Grocery (2.2226), dan Milk (1.8504) sangat tinggi, sedangkan produk makanan mentah (Fresh dan Frozen) justru negatif. Kelompok berisi 43 pelanggan ini merepresentasikan karakteristik Supermarket atau Minimarket modern. Mereka fokus menyetok barang-barang kebutuhan sehari-hari (sabun, tisu, makanan kering kemasan, dan susu kotak) yang memiliki masa kedaluwarsa lama.
+
+- The Fresh Food & Frozen Lovers 
+
+Pengeluaran untuk produk segar Fresh (1.5977) dan produk beku Frozen (1.0338) bernilai positif tinggi, sementara produk kebutuhan rumah tangga seperti detergen bernilai negatif. Berisi 68 pelanggan. Kelompok ini adalah representasi dari industri Horeca (Hotel, Restoran, Kafe). Mereka berbelanja banyak bahan baku makanan segar (daging, sayur, buah) dan produk beku untuk keperluan dapur komersial mereka.
+
+Nilai between_SS / total_SS = 49.8 %, Nilai ini menunjukkan rasio keragaman antar-klaster terhadap total keragaman data. Angka 49.8% menandakan bahwa pembagian 4 klaster ini mampu menjelaskan hampir setengah dari total variasi pola pengeluaran pelanggan Wholesale Anda. Untuk data riil yang penuh pencilan seperti Wholesale, angka mendekati 50% ini sudah tergolong lumayan baik untuk model K-Means standar.
+
+```{r, error=FALSE, warning=FALSE, message=FALSE}
+library(cluster)
+
+# Membuat plot K-Means menggunakan clusplot
+clusplot(
+  data_scaled, 
+  fit_kmeans$cluster, 
+  color = TRUE,          
+  shade = TRUE,          
+  labels = 2,            
+  lines = 0,            
+  main = "Visualisasi Hasil Clustering K-Means (Bawaan R)",
+  xlab = "Komponen Utama 1",
+  ylab = "Komponen Utama 2"
+)
+```
+
+- Klaster 1  
+
+Di area kiri bawah (sekitar koordinat 0), terdapat arsiran lingkaran berwarna hijau yang sangat padat oleh penumpukan teks angka berwarna hijau. Ini adalah visualisasi dari Klaster 1 yang berisi 328 pelanggan. Karena titik data terlalu banyak dan saling berhimpitan rapat, angka-angka indeks pelanggan bertumpuk satu sama lain. Kepadatan di area kiri bawah mengonfirmasi karakteristik Klaster 1 sebagai kelompok massa utama pemilik usaha retail/kelontong skala kecil yang memiliki pola belanja konvensional dan berada di bawah rata-rata secara seragam.
+
+- Klaster 2 
+
+Komponen Utama 2 di sekitar angka 13. Terdapat sebuah klaster kecil yang diwakili oleh angka 184. Titik dengan nomor baris data 184 inilah yang membentuk Klaster 2. Secara visual, pelanggan nomor 184 terisolasi sangat jauh di atas koordinat utama. Hal ini membuktikan kelemahan matematis K-Means yang dipaksa membuat satu kelompok mandiri demi mengakomodasi satu pencilan murni yang memiliki pengeluaran Delicassen melesat hingga skala 16.45 dan Frozen di skala 6.89.
+
+- Klaster 3 & Klaster 4 
+
+Lingkaran elips merah ini memanjang mendatar hingga menyentuh skala 13 di Komponen Utama 1. Di dalamnya terdapat titik-titik pelanggan bernomor besar seperti 86, 334, dan 48. Kelompok ini tersebar melebar karena karakteristik belanja produk Grocery dan Detergents_Paper mereka yang sangat masif dan bervariasi nilainya.
+
+Lingkaran elips biru ini mengarah serong ke atas menuju arah titik anomali, dihuni oleh pelanggan seperti 326 dan 182. Ini menunjukkan kelompok pembeli produk Fresh dan Frozen (Horeca) yang pola belanjanya mulai menjauhi kelompok massa utama (Klaster 1) namun belum se-ekstrem pelanggan nomor 184.
+
+Mengubah data Cluster K-Means ke dalam bentuk faktor
+
+```{r, error=FALSE, warning=FALSE, message=FALSE}
+# 2. K-Medoids
+(fit_kmedoids <- pam(data_scaled, k = 4, metric = "euclidean"))
+table(fit_kmedoids$clustering)
+```
+
+- Klaster 1 
+
+Medoid unggul tipis pada Milk ($0.03$), Grocery ($0.06$), Detergents_Paper ($0.13$), dan Delicassen ($0.12$), namun negatif di Fresh dan Frozen. Ini mewakili pelanggan dengan profil belanja produk retail harian skala menengah.
+
+- Klaster 2
+
+Medoid unggul tinggi pada Fresh ($0.63$) dan Frozen ($0.46$), sementara produk kebutuhan retail modern lainnya bernilai negatif kuat. Ini adalah representasi murni dari kelompok Horeca / Restoran.
+
+- Klaster 3
+
+Medoid nilai di seluruh variabel bernilai negatif (berkisar $-0.32$ hingga $-0.66$). Ini mewakili kelompok pelanggan mikro atau Low-Spenders.
+
+-Klaster 4
+
+Nilai Grocery ($1.43$), Detergents_Paper ($0.98$), dan Milk ($0.95$) sangat mendominasi. Ini mewakili profil Supermarket / Swalayan.
+
+1. Pada K-Means ($K=4$): K-Means terpaksa mengorbankan satu klaster (Klaster 2) hanya untuk diisi oleh 1 pelanggan anomali (ID 184) karena nilai belanjanya yang mencapai $16.45$. Akibatnya, pembagian kelompok menjadi tidak efisien (328, 1, 43, 68).
+
+2. Pada K-Medoids ($K=4$): Karena K-Medoids mencari objek median riil (bukan rata-rata), algoritma ini tidak tertarik untuk menjadikan pelanggan ekstrem nomor 184 sebagai pusat kelompok. Pelanggan anomali tersebut diredam efeknya, sehingga K-Medoids mampu membagi 440 pelanggan ke dalam 4 kelompok bisnis yang jauh lebih seimbang, logis, dan lebih merata representasinya.
+
+
+```{r, error=FALSE, warning=FALSE, message=FALSE}
+# Membuat plot K-Medoids
+clusplot(
+  fit_kmedoids,          
+  color = TRUE, 
+  shade = TRUE, 
+  labels = 2, 
+  lines = 0,
+  main = "Visualisasi Hasil Clustering K-Medoids",
+  xlab = "Komponen Utama 1",
+  ylab = "Komponen Utama 2"
+)
+```
+
+Titik 184 yang pada K-Means sebelumnya menguasai satu klaster sendirian, sekarang berhasil ditarik masuk ke dalam lingkaran elips besar berwarna merah (Klaster 4). Artinya K-Medoids tidak terdistorsi oleh nilai belanja ekstrem dari pelanggan 184. Algoritma ini menganggap pelanggan 184 masih memiliki kemiripan karakteristik tertentu dengan kelompok retail besar/supermarket, sehingga dia digabungkan ke dalam kelompok tersebut, bukan malah dimanjakan dengan dibuatkan klaster tersendiri seperti pada K-Means.
+
+- Klaster 1
+
+Terlihat mengumpul di area transisi antara kelompok mikro (Klaster 3) dan kelompok besar (Klaster 4), merepresentasikan segmen pasar kelas menengah.
+
+- Klaster 3 
+
+Di sudut kiri bawah (koordinat 0), terdapat lingkaran elips kecil berwarna ungu (Klaster 3) yang sangat padat oleh penumpukan data. Artinya Ini adalah pusat dari kelompok pelanggan mikro/toko kelontong kecil. Pada K-Medoids, pemisahan kelompok ini menjadi jauh lebih bersih dan murni karena batas-batas klasternya tidak ketarik-tarik oleh bias rata-rata pencilan.
+
+- Struktur Pengelompokan Klaster 4
+
+Lingkaran elips berwarna merah (Klaster 4) menjadi klaster yang paling mendominasi ruang grafik. Kelompok ini melebar dari koordinat kiri tengah hingga menyapu bersih seluruh area kanan bawah (menampung pelanggan nomor 86, 48, 334) hingga ke atas (menampung pelanggan 184). Artinya laster 4 bertransformasi menjadi kelompok "Mega-Buyers". Di sini berkumpul para pelanggan dengan skala bisnis besar, baik yang berorientasi pada produk komoditas harian (Grocery/Supermarket) maupun distributor makanan beku/mewah (Frozen/Delicassen).
+
+Pada grafik ini berhasil merangkum 72.46% variabilitas data
+```{r, error=FALSE, warning=FALSE, message=FALSE}
+library(cluster)
+jarak_euclidean <- dist(data_scaled)
+# Ambil informasi silhouette K-Means
+sil_kmeans <- silhouette(fit_kmeans$cluster, jarak_euclidean)
+
+# Plot Grafik Silhouette K-Means
+plot(sil_kmeans, 
+     main = "Silhouette Plot - K-Means Clustering", 
+     col = c("tomato", "skyblue", "orange"),
+     border = NA)
+```
+
+1. Average Silhouette Width
+
+Di bagian paling bawah grafik, tertera nilai Average silhouette width : 0,44. Artinya nilai 0,44 masuk dalam kategori struktur klaster yang moderat / cukup kuat (reasonable structure berdasarkan teori Kaufman & Rousseeuw). Angka ini menunjukkan bahwa secara keseluruhan, algoritma K-Means berhasil memisahkan kelompok pelanggan Wholesale dengan tingkat akurasi pemisahan yang lumayan baik, meskipun datanya penuh dengan pencilan.
+
+-Klaster 1 (n = 1)
+
+Jika diurutkan berdasarkan sisa angka yang bertumpuk di atas, kelompok anomali ini memiliki nilai individu sekitar 0,00. Artinya hal ini sangat logis. Karena klaster ini hanya berisi 1 pelanggan (yaitu pelanggan nomor 184 yang belanja Delicassen-nya ekstrem), ia tidak memiliki teman di dalam klasternya sendiri untuk dihitung jarak kedekatannya (cohesion). Nilai siluetnya yang rendah mengonfirmasi bahwa klaster ini murni dibuat oleh K-Means hanya sebagai tempat isolasi outlier.
+
+- Klaster 3 (n = 328)
+
+Nilai Siluet = 0,54, Ini adalah balok terbesar dan paling tebal di tengah grafik. Hampir semua garis mengarah ke kanan menuju angka 0,7.
+
+Artinya klaster 3 (yang berisi 328 pelanggan retail kecil/low-spenders) adalah kelompok yang paling valid dan homogen. Nilai 0,54 membuktikan keanggotaan di dalam kelompok ini sudah sangat rapat dan hampir tidak ada risiko tumpang tindih dengan kelompok lain.
+
+-  Klaster 2 (n = 43) dan Klaster 4 (n = 68)
+
+Nilai Siluet Klaster 2 = 0.18 dan Klaster 4 = 0.14
+
+Baloknya tipis dan memiliki ekor garis yang menyeberang ke arah kiri (bernilai negatif di bawah 0,0). Artinya nilai siluet yang mendekati 0 menandakan kedua klaster ini memiliki struktur yang lemah dan cenderung tumpang tindih (overlapping). Adanya garis-garis negatif di sisi kiri menunjukkan ada beberapa pelanggan di kelompok Supermarket (Klaster 2) dan Horeca (Klaster 4) yang karakteristik belanjanya mirip, sehingga model agak gamang/ambigu saat memisahkan mereka.
+
+```{r,error=FALSE,message=FALSE,warning=FALSE}
+sil_kmedoids <- silhouette(fit_kmedoids$clustering, jarak_euclidean)
+
+# Plot Grafik Silhouette K- Medoid
+plot(sil_kmedoids, 
+     main = "Silhouette Plot - K-Medoids Clustering", 
+     col = c("purple", "aquamarine", "pink"), 
+     border = NA)
+```
+
+1. Average Silhouette Width
+
+Di bagian kiri bawah grafik, tertera nilai Average silhouette width 0,18. Artinya nilai 0,18 mengindikasikan bahwa secara global, struktur klaster yang dihasilkan oleh K-Medoids pada data Wholesale ini tergolong lemah (weak structure) dan memiliki risiko tumpang tindih (overlapping) yang sangat tinggi antar-kelompoknya.
+
+- Klaster 1 (n = 109) dan Klaster 2 (n = 115)
+
+Nilai Siluet Klaster 1 = 0.08 dan Klaster 2 = 8e-04 (atau 0.0008). Nilai siluet yang nyaris menyentuh angka 0 dan bentuk balok yang memiliki "pisau" tajam mengarah ke kiri (negatif) menunjukkan batas antar-kelompok yang sangat bias dan kabur.
+- Klaster 3 (n = 152)
+
+Nilai Siluet: 0,48. Ini adalah balok terbesar, paling tebal, dan paling dominan mengarah ke sisi kanan grafik. Klaster 3 adalah satu-satunya kelompok di K-Medoids yang memiliki struktur homogenitas kokoh. Ini merepresentasikan kelompok Low-Spenders (basis massa toko kelontong mikro) yang perilakunya memang seragam.
+
+- Klaster 4 (n = 64)
+
+Nilai Siluet: -0,03. Ekor balok bagian paling bawah memanjang cukup tajam ke arah kiri melewati batas 0,0. Nilai rata-rata negatif membuktikan bahwa banyak objek di dalam Klaster 4 sebenarnya lebih dekat ke klaster tetangga daripada ke pusat medoidnya sendiri. Ini menunjukkan pemisahan segmen pelanggan di kelompok ini sangat dipaksakan oleh model.
+
+## Perbandingan
+
+1. Efisiensi Pembagian Kelompok :K-Medoids menang secara logika bisnis karena membagi data secara lebih merata ($109, 115, 152, 64$). Tidak ada klaster egois yang hanya berisi 1 anggota seperti di K-Means ($328, 1, 43, 68$). K-Medoids sukses meredam pencilan ekstrem (seperti titik-titik melesat di grafik scatter Frozen vs Fresh Anda).
+
+2. Kerapatan Struktur Jarak :K-Means justru menang mutlak dengan nilai Average Silhouette Width 0.44, jauh mengungguli K-Medoids yang hanya 0.18.
+
+Hal inni disebabkan oleh karakteristik dataset Wholesale aslinya memiliki sebaran data yang sangat menumpuk padat di satu sudut. dan memancar acak di sudut lain. Ketika K-Medoids mencoba memaksa menarik titik pencilan ekstrem (seperti pelanggan 184) masuk ke dalam kelompok retail besar agar pembagian jumlah anggotanya adil, jarak internal di dalam klaster tersebut menjadi sangat renggang dan berantakan. Hal ini menjatuhkan nilai Silhouette K-Medoids secara drastis.
